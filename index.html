@@ -142,8 +142,8 @@ function signin(mode='login',msg='',email='',id=''){
  <label>KMB email<input required id=email type=email autocomplete=username value="${esc(email)}" ${activate?'readonly':''}></label>
  ${first?'<label>College ID<input required id=first type=password autocomplete=off maxlength=100 value="'+esc(id)+'" '+(activate?'readonly':'')+'></label>':''}
  ${activate?'<label>Email code · valid for 10 minutes<input required id=otp autocomplete=one-time-code maxlength=8></label>':''}
- ${mode==='request'?'':`<label>${activate?'New ':''}CIRCUIT password<input required id=pw minlength=15 maxlength=128 type=password autocomplete="${activate?'new':'current'}-password"></label>`}
- ${activate?'<label>Confirm password<input required id=confirmPw type=password autocomplete=new-password></label><small>Use 15–128 characters. A long passphrase works well.</small>':''}
+ ${mode==='request'?'':`<label>${activate?'New ':''}CIRCUIT password<input required id=pw minlength=6 maxlength=128 type=password autocomplete="${activate?'new':'current'}-password"></label>`}
+ ${activate?'<label>Confirm password<input required id=confirmPw type=password autocomplete=new-password></label><small>Use 6–128 characters. A long passphrase works well.</small>':''}
  <small>Never use your Microsoft password here.</small><p role=status id=message>${esc(msg)}</p>
  <button type=submit class=primary>${activate?'Activate & sign in':first?'Email me a code':'Sign in'}</button>
  <button type=button onclick="signin('${first?'login':'request'}')">${first?'Back to sign in':'First time? Activate account'}</button>
@@ -151,7 +151,7 @@ function signin(mode='login',msg='',email='',id=''){
 }
 async function authenticate(e,mode){
  e.preventDefault();const form=e.target,email=$('#email').value.trim().toLowerCase(),first=$('#first')?.value.trim()||'',pw=$('#pw')?.value||'';
- if(mode==='activate'&&(pw!==$('#confirmPw').value||pw.trim().length<15||pw.trim()===first||pw.trim().toLowerCase()===email))return $('#message').textContent='Choose a different passphrase and enter it twice.';
+ if(mode==='activate'&&(pw!==$('#confirmPw').value||pw.trim().length<6||pw.trim()===first||pw.trim().toLowerCase()===email))return $('#message').textContent='Choose a different passphrase and enter it twice.';
  $('#message').textContent='Please wait…';form.querySelectorAll('button').forEach(b=>b.disabled=true);
  try{
   const out=await call(mode,{email,first,otp:$('#otp')?.value,proof:pw?await proof(email,pw):''});
