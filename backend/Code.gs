@@ -5,9 +5,10 @@
  * Google Apps Script, container-bound to the CIRCUIT Google Sheet.
  * Pasang: lihat PANDUAN-PEMASANGAN.md. Jalankan setup() sekali selepas paste.
  *
- * Aliran log masuk:
- *  1. Kali pertama: emel KMB + College ID (pelajar) / no. gaji (pensyarah) -> kod 6 digit dihantar ke emel
- *     -> pengguna masukkan kod dan tetapkan kata laluan sendiri.
+ * Aliran log masuk (tanpa kod emel):
+ *  1. Kali pertama: emel KMB + College ID (pelajar) / no. gaji (pensyarah) -> pengguna terus tetapkan
+ *     kata laluan sendiri. Akaun yang sudah diaktifkan tidak boleh diaktifkan semula; pensyarah reset
+ *     melalui menu CIRCUIT dalam Sheet.
  *  2. Kali seterusnya: emel + kata laluan.
  * Kata laluan tidak pernah sampai ke server dalam bentuk asal (pelayar hantar "proof" PBKDF2),
  * dan server simpan hash proof itu sahaja.
@@ -16,15 +17,11 @@
 const CFG = {
   VERSION: 2,
   DOMAINS: ['@banting.km.edu.my', '@mara.gov.my'],
-  OTP_MINUTES: 10,
-  OTP_TRIES: 5,
-  OTP_PER_HOUR: 3,
   LOGIN_TRIES: 5,
   LOCK_MINUTES: 15,
   SESSION_SECONDS: 21600,   // 6 jam (had CacheService); dilanjutkan setiap kali digunakan
   MAX_WORK_CHARS: 45000,    // had sel Google Sheets ialah 50,000 aksara
-  MISSIONS: 7,
-  MAIL_NAME: 'CIRCUIT · Kolej MARA Banting'
+  MISSIONS: 7
 };
 
 const TABS = {
@@ -36,7 +33,7 @@ const TABS = {
   Log:       ['Time', 'Action', 'Email', 'Result']
 };
 
-const KNOWN_ERRORS = ['setup', 'login', 'quota', 'busy', 'expired', 'size', 'conflict', 'server', 'mail'];
+const KNOWN_ERRORS = ['setup', 'login', 'active', 'busy', 'expired', 'size', 'conflict', 'server'];
 
 /* ------------------------------------------------------------------ */
 /* Titik masuk                                                          */
@@ -70,7 +67,6 @@ function json_(obj) {
 function route_(req) {
   switch (req.action) {
     case 'config':    return { version: CFG.VERSION };
-    case 'request':   return requestCode_(req);
     case 'activate':  return activate_(req);
     case 'login':     return login_(req);
     case 'load':      return load_(req);
@@ -85,52 +81,6 @@ function route_(req) {
 /* Pengesahan                                                           */
 /* ------------------------------------------------------------------ */
 
-function requestCode_(req) {
-  const email = normEmail_(req.email);
-  const id = normId_(req.first);
-  assertDomain_(email);
-  assertNotLocked_(email);
-
-  const p = person_(email);
-  if (!p || !id || normId_(p.secret) !== id) {
-    countFail_(email);
-    log_('request', email, 'ditolak: emel/ID tidak sepadan');
-    throw new Error('login');
-  }
-  if (!throttle_('otpreq:' + email, CFG.OTP_PER_HOUR, 3600)) {
-    log_('request', email, 'terlalu banyak permintaan kod');
-    throw new Error('quota');
-  }
-  if (MailApp.getRemainingDailyQuota() < 1) {
-    log_('request', email, 'kuota emel harian habis');
-    throw new Error('quota');
-  }
-
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
-  CacheService.getScriptCache().put('otp:' + email,
-    JSON.stringify({ h: hash_(otp + '|' + email), t: 0 }), CFG.OTP_MINUTES * 60);
-
-  try {
-    MailApp.sendEmail({
-      to: email,
-      subject: 'Kod pengesahan CIRCUIT: ' + otp,
-      body: 'Kod pengesahan CIRCUIT anda ialah ' + otp + '\n\n' +
-            'Kod ini sah selama ' + CFG.OTP_MINUTES + ' minit. Jangan kongsi kod ini dengan sesiapa.\n' +
-            'Jika anda tidak membuat permintaan ini, abaikan emel ini.\n\n' +
-            'Your CIRCUIT verification code is ' + otp + '. It is valid for ' + CFG.OTP_MINUTES + ' minutes.\n\n' +
-            'Kolej MARA Banting · CSC 1314',
-      name: CFG.MAIL_NAME,
-      noReply: true
-    });
-  } catch (err) {
-    CacheService.getScriptCache().remove('otp:' + email);
-    log_('request', email, 'GAGAL hantar emel: ' + String(err.message).slice(0, 160));
-    throw new Error('mail');
-  }
-  log_('request', email, 'kod dihantar');
-  return { ok: true };
-}
-
 function activate_(req) {
   const email = normEmail_(req.email);
   const id = normId_(req.first);
@@ -139,23 +89,20 @@ function activate_(req) {
   assertNotLocked_(email);
 
   const p = person_(email);
-  if (!p || !id || normId_(p.secret) !== id) { countFail_(email); throw new Error('login'); }
-
-  const cache = CacheService.getScriptCache();
-  const raw = cache.get('otp:' + email);
-  const rec = raw ? JSON.parse(raw) : null;
-  if (!rec) { countFail_(email); throw new Error('login'); }
-  if (rec.t >= CFG.OTP_TRIES) { cache.remove('otp:' + email); countFail_(email); throw new Error('login'); }
-  if (rec.h !== hash_(String(req.otp || '').trim() + '|' + email)) {
-    rec.t++;
-    cache.put('otp:' + email, JSON.stringify(rec), CFG.OTP_MINUTES * 60);
+  if (!p || !id || normId_(p.secret) !== id) {
     countFail_(email);
-    log_('activate', email, 'kod salah');
+    log_('activate', email, 'ditolak: emel/ID tidak sepadan');
     throw new Error('login');
   }
-  cache.remove('otp:' + email);
-
-  withLock_(function () { setPassword_(p, proof); });
+  const result = withLock_(function () {
+    if (account_(email)) return 'active';          // jangan timpa kata laluan sedia ada
+    setPassword_(p, proof);
+    return 'ok';
+  });
+  if (result === 'active') {
+    log_('activate', email, 'ditolak: akaun sudah aktif');
+    throw new Error('active');
+  }
   clearFails_(email);
   log_('activate', email, 'akaun diaktifkan');
   return payload_(p, newSession_(email));
@@ -462,7 +409,7 @@ function log_(action, email, result) {
 /* Pemasangan dan alat pentadbir (jalankan dari editor / menu Sheet)    */
 /* ------------------------------------------------------------------ */
 
-/** JALANKAN SEKALI: cipta tab, pengepala, format teks, kunci rahsia. Minta kebenaran emel. */
+/** JALANKAN SEKALI: cipta tab, pengepala, format teks, kunci rahsia. */
 function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   Object.keys(TABS).forEach(function (name) {
@@ -482,22 +429,12 @@ function setup() {
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('PEPPER')) props.setProperty('PEPPER', Utilities.getUuid() + Utilities.getUuid());
 
-  const quota = MailApp.getRemainingDailyQuota();   // baris ini juga memicu kebenaran emel
-  SpreadsheetApp.getUi().alert('CIRCUIT sedia.\n\nKuota emel hari ini: ' + quota +
-    '\n\nSeterusnya: isi tab Students, Lecturers dan Links, kemudian Deploy sebagai Web app.');
-}
-
-/** Hantar emel ujian kepada pemilik skrip supaya boleh sahkan emel tidak masuk junk. */
-function testEmail() {
-  const me = Session.getEffectiveUser().getEmail();
-  MailApp.sendEmail({ to: me, subject: 'Ujian emel CIRCUIT', body: 'Jika anda menerima emel ini, penghantaran kod CIRCUIT berfungsi.', name: CFG.MAIL_NAME });
-  SpreadsheetApp.getUi().alert('Emel ujian dihantar ke ' + me + '. Semak Inbox dan Junk.\nKuota baki: ' + MailApp.getRemainingDailyQuota());
+  SpreadsheetApp.getUi().alert('CIRCUIT sedia.\n\nSeterusnya: isi tab Students, Lecturers dan Links, kemudian Deploy sebagai Web app.');
 }
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('CIRCUIT')
     .addItem('Reset kata laluan (baris dipilih)', 'resetSelected')
-    .addItem('Hantar emel ujian', 'testEmail')
     .addToUi();
 }
 
@@ -513,5 +450,5 @@ function resetSelected() {
   if (!acc) return ui.alert(email + ' belum mengaktifkan akaun.');
   sheet_('Accounts').deleteRow(acc);
   CacheService.getScriptCache().remove('fail:' + email);
-  ui.alert('Kata laluan ' + email + ' telah direset. Pengguna boleh log masuk semula melalui "First time? Activate account". Kerja tersimpan kekal.');
+  ui.alert('Kata laluan ' + email + ' telah direset. Pengguna boleh aktifkan semula melalui "First time? Activate account". Kerja tersimpan kekal.');
 }

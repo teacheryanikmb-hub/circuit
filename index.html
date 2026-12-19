@@ -134,7 +134,7 @@ function run(){stop();$('#out').textContent='Loading Python…';const blobUrl=UR
 function download(name,s){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/plain'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function report(){let id=prompt('Enter a class alias, not your full name.');if(!id?.trim())return;download('FET-'+group+'-practice.json',JSON.stringify({course:'CSC1314',group,id:id.trim().slice(0,40),checks:lessons.map((_,i)=>done(i)),orders:lessons.map((_,i)=>!!data['a'+i])}))}
 const API='https://script.google.com/macros/s/AKfycbx4otrW6pJImt9-ZJ48HRg0m7cUiXZ1gs3JKhlIjKvlojn4kwogNK84UCWLwMjyIg7h/exec';
-const errors={mail:'The code could not be sent. Wait a minute and try again, or ask your lecturer.',domain:'Use your KMB email (@banting.km.edu.my) or MARA email (@mara.gov.my).',setup:'Account service awaiting setup.',login:'Check your details and activation code. After 5 failed attempts, wait 15 minutes.',quota:'Too many codes sent today. Try again tomorrow or ask your lecturer.',busy:'Server busy. Please retry.',expired:'Session expired. Sign in again to sync.',size:'Drafts are too large. Download a copy and shorten your work.',conflict:'Another device saved first. Download this draft before loading the latest version.',server:'Account service unavailable. Try again later.'};
+const errors={active:'This account is already activated. Sign in with your password, or ask your lecturer to reset it.',domain:'Use your KMB email (@banting.km.edu.my) or MARA email (@mara.gov.my).',setup:'Account service awaiting setup.',login:'Check your email, ID and password. After 5 failed attempts, wait 15 minutes.',busy:'Server busy. Please retry.',expired:'Session expired. Sign in again to sync.',size:'Drafts are too large. Download a copy and shorten your work.',conflict:'Another device saved first. Download this draft before loading the latest version.',server:'Account service unavailable. Try again later.'};
 let preview=false,who,rev=0,dirty=false,saving,delayed,pending,blocked='',board=[],filterClass='A',paused=false;
 let token=sessionStorage.getItem('circuit.sid')||'';
 const lecturer=()=>who?.role==='lecturer',cacheKey=()=>'unsynced.'+who.account;
@@ -154,17 +154,16 @@ function signin(mode='login',msg='',email='',id=''){
  stop();document.body.classList.add('locked');$('#account').innerHTML='';$('nav').innerHTML='';
  const first=mode!=='login',activate=mode==='activate';
  main.innerHTML=`<div class="access"><div class="sky"><img class=sky-logo src="icons/logo-kmb-256.png" alt="Kolej MARA Banting" width=92 height=86><div class=tag>CSC 1314 · KMB × UTP</div><h1>Engineering hub</h1><p>7 missions · 15 weeks</p></div>
- <form class="card login" onsubmit="authenticate(event,'${mode}')"><h2>${activate?'Set your password':first?'First sign-in':'Welcome back'}</h2>
- <p>${first?'Use your KMB email and your College ID (students) or staff number / no. gaji (lecturers).':'Sign in to continue your work.'}</p>
- <label>KMB email<input required id=email type=email autocomplete=username value="${esc(email)}" ${activate?'readonly':''}></label>
- ${first?'<label>College ID / Staff no. (no. gaji)<input required id=first type=password autocomplete=off maxlength=100 value="'+esc(id)+'" '+(activate?'readonly':'')+'></label>':''}
- ${activate?'<label>Email code · valid for 10 minutes<input required id=otp autocomplete=one-time-code maxlength=8></label>':''}
- ${mode==='request'?'':`<label>${activate?'New ':''}CIRCUIT password<input required id=pw minlength=6 maxlength=128 type=password autocomplete="${activate?'new':'current'}-password"></label>`}
+ <form class="card login" onsubmit="authenticate(event,'${mode}')"><h2>${first?'First sign-in':'Welcome back'}</h2>
+ <p>${first?'Use your KMB email and your College ID (students) or staff number / no. gaji (lecturers), then choose your own password.':'Sign in to continue your work.'}</p>
+ <label>KMB email<input required id=email type=email autocomplete=username value="${esc(email)}" ></label>
+ ${first?'<label>College ID / Staff no. (no. gaji)<input required id=first type=password autocomplete=off maxlength=100 value="'+esc(id)+'"></label>':''}
+ <label>${activate?'Choose your ':''}CIRCUIT password<input required id=pw minlength=6 maxlength=128 type=password autocomplete="${activate?'new':'current'}-password"></label>
  ${activate?'<label>Confirm password<input required id=confirmPw type=password autocomplete=new-password></label><small>Use 6–128 characters. A long passphrase works well.</small>':''}
  <small>Never use your Microsoft password here.</small><p role=status id=message>${esc(msg)}</p>
- <button type=submit class=primary>${activate?'Activate & sign in':first?'Email me a code':'Sign in'}</button>
- <button type=button onclick="signin('${first?'login':'request'}')">${first?'Back to sign in':'First time? Activate account'}</button>
- <small>Forgot your password? Tap “First time? Activate account” to get a new code by email, or ask your lecturer. Your saved work stays linked.</small></form></div>`;
+ <button type=submit class=primary>${activate?'Activate & sign in':'Sign in'}</button>
+ <button type=button onclick="signin('${first?'login':'activate'}')">${first?'Back to sign in':'First time? Activate account'}</button>
+ <small>Forgot your password? Ask your lecturer to reset your account, then activate it again. Your saved work stays linked.</small></form></div>`;
 }
 async function authenticate(e,mode){
  e.preventDefault();const form=e.target,email=$('#email').value.trim().toLowerCase(),first=$('#first')?.value.trim()||'',pw=$('#pw')?.value||'';
@@ -172,8 +171,7 @@ async function authenticate(e,mode){
  if(!/@(banting\.km\.edu\.my|mara\.gov\.my)$/.test(email))return $('#message').textContent=errors.domain;
  $('#message').textContent='Please wait…';form.querySelectorAll('button').forEach(b=>b.disabled=true);
  try{
-  const out=await call(mode,{email,first,otp:$('#otp')?.value,proof:pw?await proof(email,pw):''});
-  if(mode==='request')return signin('activate','Check your inbox and junk folder.',email,first);
+  const out=await call(mode,{email,first,proof:pw?await proof(email,pw):''});
   enter(out);
  }catch(err){if($('#message'))$('#message').textContent=errors[err.message]||errors.server}
  finally{form.querySelectorAll('button').forEach(b=>b.disabled=false)}
