@@ -1,0 +1,17 @@
+{
+  "name": "CIRCUIT · Engineering hub · CSC 1314",
+  "short_name": "CIRCUIT",
+  "description": "CIRCUIT engineering hub for CSC 1314 · Kolej MARA Banting × Universiti Teknologi PETRONAS.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fbf6ec",
+  "theme_color": "#1b3b6f",
+  "lang": "en",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
